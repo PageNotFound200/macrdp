@@ -33,6 +33,7 @@ LaunchAgent and edits the same `config.env` — no re-permissioning.
 | `config.env.example` | Seed for `~/Library/Application Support/macrdp/config.env`. The signed binary reads this directly via `macrdp --config`. |
 | `launchagent.plist.template` | LaunchAgent template (`__LABEL__`/`__APP_DIR__`/`__HOME__` filled at install). |
 | `make-app.sh` | Build → assemble bundle → co-sign helper + bundle (incl. the embedded smart-card IFD handler and "macrdp Microphone" driver) → install. |
+| `make-dev-cert.sh` | (our-fork 8) Idempotently create the local self-signed `macrdp-dev` codeSigning certificate in the login keychain — the stable identity the signing scripts prefer. |
 | `install-launchagent.sh` | Seed config, render plist, bootstrap the agent. |
 | `ifd-Info.plist` | Info.plist template for the embedded `ifd-macrdp.bundle` (smart-card IFD handler); `__VERSION__`/`__BUNDLE_ID__` filled by `make-app.sh`. |
 | `install-ifd-handler.sh` | Privileged install of the IFD handler into `/usr/local/libexec/SmartCardServices/drivers` (one GUI admin prompt). Run interactively it offers the USB-trigger picker below. Also embedded in the app at `Contents/Resources/`. |
@@ -40,7 +41,7 @@ LaunchAgent and edits the same `config.env` — no re-permissioning.
 | `install-audio-plugin.sh` | Privileged install of `macrdp-mic.driver` into `/Library/Audio/Plug-Ins/HAL` + a coreaudiod restart (one GUI admin prompt); `--uninstall` removes it. Embedded in the app next to the driver; the menu-bar controller runs it. |
 | `select-usb-trigger.sh` | List attached USB devices and pick one as the IFD-handler load trigger; prints its `VID PID` (and a ready-to-paste `IFD_VID=.. IFD_PID=..` install line). Invoked by `install-ifd-handler.sh` interactively; runnable standalone. Embedded in the app next to the installer. |
 | `notarize.sh` | Notarize + staple a `.app`/`.dmg`/`.pkg` (used by the build scripts). |
-| `make-dmg.sh` | Wrap signed apps into a signed + notarized distribution DMG (styled icon layout). |
+| `make-dmg.sh` | Wrap signed apps into a signed + notarized distribution DMG (styled icon layout; `SKIP_DMG_LAYOUT=1` (our-fork 7) skips the Finder/AppleScript step for non-interactive builds). |
 | `make-icns.sh` | Build `AppIcon.icns` from a square PNG (used by the build scripts). |
 
 ### App icon & DMG styling
@@ -66,7 +67,13 @@ Optional **`packaging/dmg-background.png`** sets a window background.
 ## One-time setup
 
 ```bash
-# 1. Build + install the bundle (ad-hoc signed) to /Applications.
+# 0. (our-fork 8) One-time: create the local self-signed "macrdp-dev"
+#    codeSigning certificate so TCC grants survive rebuilds. Idempotent;
+#    the signing scripts prefer it automatically when it exists (else ad-hoc).
+packaging/make-dev-cert.sh
+
+# 1. Build + install the bundle to /Applications. Without CODESIGN_IDENTITY
+#    the scripts sign with macrdp-dev when present.
 #    Use APP_DIR=$HOME/Applications to avoid sudo.
 packaging/make-app.sh
 
@@ -266,6 +273,30 @@ Mac can listen to a live stream — see the trust note in `docs/macos-gotchas.md
   `macrdp.app/Contents/Resources` (smart-card bundle, microphone driver,
   `macrdphud`, `macrdpshield`) need no entitlements, only the Developer ID
   signature and hardened runtime that `make-app.sh` gives them.
+- **(our-fork 8) Personal fork DMG (no Developer ID, no Apple profiles).**
+  The self-signed `macrdp-dev` identity produces a DMG that installs and keeps
+  TCC grants across rebuilds *on the machine that built it*, but it is not
+  notarized and cannot carry Apple's restricted entitlements. Build into a
+  staging folder and pass `ALLOW_NO_CAMERA=1` (no camera system extension)
+  and `SKIP_DMG_LAYOUT=1` (skip the Finder AppleScript so no Automation
+  prompt can block the build):
+
+  ```bash
+  packaging/make-dev-cert.sh                      # once, idempotent
+  APP_DIR=/path/to/stage packaging/make-app.sh
+  APP_DIR=/path/to/stage gui/make-tray-app.sh
+  CODESIGN_IDENTITY=macrdp-dev ALLOW_NO_CAMERA=1 SKIP_DMG_LAYOUT=1 \
+    DMG_NAME="macrdp-<version>-fork.dmg" \
+    packaging/make-dmg.sh /path/to/stage/macrdp.app /path/to/stage/macrdpController.app
+  ```
+
+  Camera and USB redirection need the provisioning profiles described above
+  (and therefore a Developer ID), so neither is in this DMG; the server's
+  embedded IFD handler / microphone driver / HUD / shield helpers are still
+  built and signed with `macrdp-dev`. On other Macs the DMG is quarantined:
+  right-click → Open (or clear the quarantine attribute) once. Full
+  build/sign/DMG pipeline, verification commands and limits:
+  [docs/fork-signing.md](../docs/fork-signing.md).
 - **TCC is keyed to the binary.** The grants attach to `Contents/MacOS/macrdp`
   (the process that calls ScreenCaptureKit / CGEventPost) — which is exactly the
   process launchd now runs. Keep the install path stable and the grants persist.
@@ -284,17 +315,19 @@ Mac can listen to a live stream — see the trust note in `docs/macos-gotchas.md
   which makes the requirement `identifier "com.clintcan.macrdp" and
   certificate leaf = H"<cert hash>"`, stable across rebuilds. Create it once
   via Keychain Access → Certificate Assistant → Create a Certificate →
-  type "Code Signing", or scripted:
+  type "Code Signing", or with the scripted flow (our-fork 8):
   ```bash
-  openssl req -x509 -newkey rsa:2048 -keyout k.pem -out c.pem -days 3650 -nodes \
-    -subj "/CN=macrdp-dev" -addext "keyUsage=critical,digitalSignature" \
-    -addext "extendedKeyUsage=critical,codeSigning" -addext "basicConstraints=critical,CA:FALSE"
-  openssl pkcs12 -export -legacy -out d.p12 -inkey k.pem -in c.pem -passout pass:tmp
-  security import d.p12 -k ~/Library/Keychains/login.keychain-db -P tmp -T /usr/bin/codesign
-  security add-trusted-cert -p codeSign -k ~/Library/Keychains/login.keychain-db c.pem
-  rm k.pem c.pem d.p12   # the key lives in the keychain now
+  packaging/make-dev-cert.sh
   ```
-  (`-legacy` matters: macOS `security` can't read OpenSSL 3's default PKCS12.)
-  One re-grant after switching identities, then grants persist.
+  The script wraps the `openssl req -x509` / `openssl pkcs12 -export
+  -legacy` / `security import -T /usr/bin/codesign` / `security
+  add-trusted-cert -p codeSign` sequence (self-signed, keyUsage
+  digitalSignature, EKU codeSigning, basicConstraints CA:FALSE, 10 years) and
+  skips when a valid `macrdp-dev` identity already exists. (`-legacy`
+  matters: macOS `security` can't read OpenSSL 3's default PKCS12.) `make-app.sh`,
+  `gui/make-tray-app.sh`, the HUD/shield helper scripts, the audio plug-in and
+  camera-extension builders, and `make-dmg.sh` all prefer `macrdp-dev` when
+  `CODESIGN_IDENTITY` is unset (our-fork 3–7) and sign without a secure
+  timestamp for it. One re-grant after switching identities, then grants persist.
 - Login-window / lock-screen / secure-input contexts still can't receive
   synthetic input — an OS limitation, unchanged by packaging.
