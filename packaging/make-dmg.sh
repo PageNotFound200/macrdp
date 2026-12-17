@@ -20,11 +20,23 @@
 #   VOL_NAME=<name>                  mounted volume name (default: "macrdp <version>").
 #   ALLOW_NO_CAMERA=1                accept a controller without the camera system
 #                                    extension (see the check below).
+#   SKIP_DMG_LAYOUT=1                (our-fork 7) skip the Finder/AppleScript
+#                                    window styling (no Automation prompt; the
+#                                    DMG stays functional, just unstyled).
 set -euo pipefail
 
 REPO_ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 PKG_DIR="$REPO_ROOT/packaging"
-IDENTITY="${CODESIGN_IDENTITY:--}"
+# (our-fork 7) Same identity preference as make-app.sh / make-tray-app.sh:
+# explicit CODESIGN_IDENTITY wins, else the local self-signed "macrdp-dev"
+# certificate when present, else ad-hoc (which signs nothing here).
+if [ -n "${CODESIGN_IDENTITY:-}" ]; then
+    IDENTITY="$CODESIGN_IDENTITY"
+elif security find-identity -v -p codesigning 2>/dev/null | grep -q '"macrdp-dev"'; then
+    IDENTITY="macrdp-dev"
+else
+    IDENTITY="-"
+fi
 OUT_DIR="${OUT_DIR:-$REPO_ROOT/target}"
 VERSION="$(grep -m1 '^version' "$REPO_ROOT/Cargo.toml" | cut -d'"' -f2)"
 [ -n "$VERSION" ] || { echo "could not read version from Cargo.toml" >&2; exit 1; }
@@ -87,7 +99,15 @@ RW="$WORK/rw.dmg"
 echo "==> hdiutil create (rw)"
 hdiutil create -volname "$VOL_NAME" -srcfolder "$STAGE" -ov -format UDRW "$RW" >/dev/null
 BG="$REPO_ROOT/packaging/dmg-background.png"
-MOUNT="$(hdiutil attach "$RW" -nobrowse -noverify -noautoopen 2>/dev/null | grep -o '/Volumes/.*' | head -1 || true)"
+# (our-fork 7) SKIP_DMG_LAYOUT=1 takes the non-interactive path: no mount, no
+# Finder AppleScript. The styling step can raise an Automation consent dialog
+# when the build isn't run from an already-approved terminal.
+if [ "${SKIP_DMG_LAYOUT:-0}" = "1" ]; then
+    echo "==> SKIP_DMG_LAYOUT=1 — skipping Finder window styling"
+    MOUNT=""
+else
+    MOUNT="$(hdiutil attach "$RW" -nobrowse -noverify -noautoopen 2>/dev/null | grep -o '/Volumes/.*' | head -1 || true)"
+fi
 if [ -n "$MOUNT" ]; then
     echo "==> styling DMG window (best-effort)"
     bg_clause=""
@@ -127,14 +147,17 @@ fi
 echo "==> hdiutil convert (compressed)"
 hdiutil convert "$RW" -format UDZO -o "$DMG" >/dev/null
 
+# (our-fork 7) Ad-hoc can't take a secure timestamp and the self-signed dev
+# cert has no timestamp authority; only a real Developer ID gets one.
+if [ "$IDENTITY" = "macrdp-dev" ]; then TS="--timestamp=none"; else TS="--timestamp"; fi
 if [ "$IDENTITY" != "-" ]; then
-    echo "==> codesign DMG (secure timestamp)"
-    codesign --force --timestamp -s "$IDENTITY" "$DMG"
+    echo "==> codesign DMG (ts: $TS)"
+    codesign --force $TS -s "$IDENTITY" "$DMG"
     codesign --verify --strict "$DMG"
 fi
 
 if [ "${NOTARIZE:-0}" = "1" ]; then
-    [ "$IDENTITY" != "-" ] || { echo "NOTARIZE=1 needs a real CODESIGN_IDENTITY (not ad-hoc)" >&2; exit 1; }
+    [ "$IDENTITY" != "-" ] && [ "$IDENTITY" != "macrdp-dev" ] || { echo "NOTARIZE=1 needs a real CODESIGN_IDENTITY (not ad-hoc/macrdp-dev)" >&2; exit 1; }
     "$PKG_DIR/notarize.sh" "$DMG"
 fi
 

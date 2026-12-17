@@ -20,9 +20,9 @@ APP_DIR="${APP_DIR:-/Applications}"
 # Screen Recording / Accessibility grants die on EVERY rebuild — the "grants
 # survive rebuilds" promise needs a stable certificate identity. When no
 # CODESIGN_IDENTITY is given, prefer a local self-signed code-signing cert
-# named "macrdp-dev" if one exists (create once via Keychain Access →
-# Certificate Assistant, or openssl + `security import`), falling back to
-# ad-hoc only when there's nothing better.
+# named "macrdp-dev" if one exists (create it once with
+# packaging/make-dev-cert.sh (our-fork 10)), falling back to ad-hoc only when
+# there's nothing better.
 if [ -n "${CODESIGN_IDENTITY:-}" ]; then
     IDENTITY="$CODESIGN_IDENTITY"
 elif security find-identity -v -p codesigning 2>/dev/null | grep -q '"macrdp-dev"'; then
@@ -92,7 +92,8 @@ ENTITLEMENTS="${ENTITLEMENTS:-}"
 ENT_ARG=""
 if [ -n "$PROVISION_PROFILE" ]; then
     [ -f "$PROVISION_PROFILE" ] || { echo "PROVISION_PROFILE not found: $PROVISION_PROFILE" >&2; exit 1; }
-    [ "$IDENTITY" != "-" ] || { echo "PROVISION_PROFILE needs a real CODESIGN_IDENTITY (not ad-hoc)" >&2; exit 1; }
+    # (our-fork 10) Apple provisioning profiles need a real Developer ID, not ad-hoc or macrdp-dev.
+    [ "$IDENTITY" != "-" ] && [ "$IDENTITY" != "macrdp-dev" ] || { echo "PROVISION_PROFILE needs a real CODESIGN_IDENTITY (not ad-hoc/macrdp-dev)" >&2; exit 1; }
     [ -n "$ENTITLEMENTS" ] || ENTITLEMENTS="$PKG_DIR/macrdp.entitlements"
 fi
 if [ -n "$ENTITLEMENTS" ]; then
@@ -199,7 +200,8 @@ codesign --verify --deep --strict "$STAGE"
 # 3b. Optional notarization (NOTARIZE=1, real Developer ID + NOTARY_PROFILE).
 #     Done on the staged app so the stapled ticket travels with the install copy.
 if [ "${NOTARIZE:-0}" = "1" ]; then
-    [ "$IDENTITY" != "-" ] || { echo "NOTARIZE=1 needs a real CODESIGN_IDENTITY (not ad-hoc)" >&2; exit 1; }
+    # (our-fork 10) Notarization needs an Apple Developer ID.
+    [ "$IDENTITY" != "-" ] && [ "$IDENTITY" != "macrdp-dev" ] || { echo "NOTARIZE=1 needs a real CODESIGN_IDENTITY (not ad-hoc/macrdp-dev)" >&2; exit 1; }
     "$PKG_DIR/notarize.sh" "$STAGE"
 fi
 
@@ -210,7 +212,12 @@ if ! mkdir -p "$APP_DIR" 2>/dev/null || [ ! -w "$APP_DIR" ]; then
     exit 1
 fi
 rm -rf "$APP_DIR/macrdp.app"
-cp -R "$STAGE" "$APP_DIR/macrdp.app"
+# (our-fork 11) Copy without resource forks / extended attributes. `cp -R` onto
+# an SMB share can leave a transient com.apple.ResourceFork (AppleDouble) on a
+# nested Mach-O, which makes the verify below fail with "resource fork, Finder
+# information, or similar detritus not allowed". ditto preserves the signature
+# and skips xattrs.
+ditto --norsrc --noextattr "$STAGE" "$APP_DIR/macrdp.app"
 codesign --verify --strict "$APP_DIR/macrdp.app"
 
 echo

@@ -27,7 +27,16 @@ SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 REPO_ROOT="$(cd "$SCRIPT_DIR/.." && pwd)"
 PKG_DIR="$REPO_ROOT/packaging"
 SRC="$REPO_ROOT/audioplugin/macrdp_mic.c"
-IDENTITY="${CODESIGN_IDENTITY:--}"
+# (our-fork 5) Prefer the local self-signed "macrdp-dev" certificate when
+# CODESIGN_IDENTITY is unset (same rule as make-app.sh), so a standalone
+# rebuild signs the driver with the same identity as the app that embeds it.
+if [ -n "${CODESIGN_IDENTITY:-}" ]; then
+    IDENTITY="$CODESIGN_IDENTITY"
+elif security find-identity -v -p codesigning 2>/dev/null | grep -q '"macrdp-dev"'; then
+    IDENTITY="macrdp-dev"
+else
+    IDENTITY="-"
+fi
 ARCHS="${ARCHS:-arm64 x86_64}"
 OUT_DIR="${OUT_DIR:-$REPO_ROOT/target}"
 DRIVER="$OUT_DIR/macrdp-mic.driver"

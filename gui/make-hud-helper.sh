@@ -17,9 +17,19 @@
 set -euo pipefail
 
 GUI_DIR="$(cd "$(dirname "$0")" && pwd)"
-IDENTITY="${CODESIGN_IDENTITY:--}"
+# (our-fork 4) Prefer the local self-signed "macrdp-dev" certificate when
+# CODESIGN_IDENTITY is unset (same rule as packaging/make-app.sh) so a
+# standalone helper rebuild matches the app's signing identity.
+if [ -n "${CODESIGN_IDENTITY:-}" ]; then
+    IDENTITY="$CODESIGN_IDENTITY"
+elif security find-identity -v -p codesigning 2>/dev/null | grep -q '"macrdp-dev"'; then
+    IDENTITY="macrdp-dev"
+else
+    IDENTITY="-"
+fi
 # Ad-hoc ("-") can't use a secure timestamp; a real Developer ID must (notarization).
-if [ "$IDENTITY" = "-" ]; then TS="--timestamp=none"; else TS="--timestamp"; fi
+# (our-fork 4) The self-signed dev cert has no timestamp authority either.
+if [ "$IDENTITY" = "-" ] || [ "$IDENTITY" = "macrdp-dev" ]; then TS="--timestamp=none"; else TS="--timestamp"; fi
 
 echo "==> swift build -c release --product macrdphud (identity: $IDENTITY)"
 ( cd "$GUI_DIR" && swift build -c release --product macrdphud )

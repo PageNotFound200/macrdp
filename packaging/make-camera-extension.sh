@@ -34,7 +34,18 @@ BUNDLE_PREFIX="${BUNDLE_PREFIX:-com.clintcan}"
 # app's id, or activation fails validation.
 CONTROLLER_ID="$BUNDLE_PREFIX.macrdp.controller"
 CAMERA_ID="$CONTROLLER_ID.camera"
-IDENTITY="${CODESIGN_IDENTITY:--}"
+# (our-fork 6) Prefer the local self-signed "macrdp-dev" certificate when
+# CODESIGN_IDENTITY is unset (same rule as make-app.sh). A self-signed system
+# extension still cannot activate — that needs a Developer ID + Apple profiles
+# (TEAM_ID / CAMERA_PROVISION_PROFILE); this only keeps local builds on one
+# stable signing identity.
+if [ -n "${CODESIGN_IDENTITY:-}" ]; then
+    IDENTITY="$CODESIGN_IDENTITY"
+elif security find-identity -v -p codesigning 2>/dev/null | grep -q '"macrdp-dev"'; then
+    IDENTITY="macrdp-dev"
+else
+    IDENTITY="-"
+fi
 OUT_DIR="${OUT_DIR:-$REPO_ROOT/target}"
 
 VERSION="$(grep -m1 '^version' "$REPO_ROOT/Cargo.toml" | cut -d'"' -f2)"
@@ -105,7 +116,8 @@ elif [ "$IDENTITY" != "-" ]; then
 fi
 
 # 3. Sign: executable (with entitlements + runtime), then the bundle.
-if [ "$IDENTITY" = "-" ]; then TS="--timestamp=none"; else TS="--timestamp"; fi
+# (our-fork 6) The self-signed dev cert has no timestamp authority.
+if [ "$IDENTITY" = "-" ] || [ "$IDENTITY" = "macrdp-dev" ]; then TS="--timestamp=none"; else TS="--timestamp"; fi
 echo "==> codesign (hardened runtime, entitlements)"
 codesign --force --options runtime $TS --entitlements "$ENT" -s "$IDENTITY" "$EXT/Contents/MacOS/macrdpcamera"
 codesign --force --options runtime $TS --entitlements "$ENT" -s "$IDENTITY" "$EXT"

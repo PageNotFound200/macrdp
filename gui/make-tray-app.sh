@@ -5,12 +5,25 @@
 # Env overrides:
 #   APP_DIR=/Applications              # install location (default /Applications)
 #   CODESIGN_IDENTITY="-"             # "-" = ad-hoc; or a Developer ID name
+#   MACRDP_SWIFT_SDK=<sdk path>        # force a macOS SDK for swift build (our-fork 12;
+#                                      # "-" uses the default SDK)
 set -euo pipefail
 
 REPO_ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 GUI_DIR="$REPO_ROOT/gui"
 APP_DIR="${APP_DIR:-/Applications}"
-IDENTITY="${CODESIGN_IDENTITY:--}"
+# (our-fork 3) Same identity preference as packaging/make-app.sh: an explicit
+# CODESIGN_IDENTITY wins; otherwise use the local self-signed "macrdp-dev"
+# certificate when present (create once with packaging/make-dev-cert.sh); fall
+# back to ad-hoc only when there is nothing better. Ad-hoc keys TCC/launchd
+# approval to the cdhash, which changes on every rebuild.
+if [ -n "${CODESIGN_IDENTITY:-}" ]; then
+    IDENTITY="$CODESIGN_IDENTITY"
+elif security find-identity -v -p codesigning 2>/dev/null | grep -q '"macrdp-dev"'; then
+    IDENTITY="macrdp-dev"
+else
+    IDENTITY="-"
+fi
 APP_NAME="macrdpController.app"
 # MUST match the BUNDLE_PREFIX used by packaging/{make-app,install-launchagent}.sh.
 # The controller derives the server's LaunchAgent label by stripping ".controller"
@@ -21,10 +34,51 @@ CONTROLLER_ID="$BUNDLE_PREFIX.macrdp.controller"
 VERSION="$(grep -m1 '^version' "$REPO_ROOT/Cargo.toml" | cut -d'"' -f2)"
 [ -n "$VERSION" ] || { echo "could not read version from Cargo.toml" >&2; exit 1; }
 
+# (our-fork 12) Command Line Tools only: the macOS 27 SDK declares SwiftUI's
+# @State as a macro implemented by the SwiftUIMacros plugin, which ships only
+# with full Xcode — `swift build` then fails with "external macro
+# implementation type 'SwiftUIMacros.StateMacro' could not be found". When the
+# active toolchain lacks that plugin, build against the newest installed SDK
+# whose SwiftUI still declares @State as a property wrapper (e.g.
+# MacOSX26.5.sdk). Override with MACRDP_SWIFT_SDK=<sdk path>; MACRDP_SWIFT_SDK="-" forces
+# the default SDK.
+SWIFT_SDK=""
+if [ "${MACRDP_SWIFT_SDK:-}" = "-" ]; then
+    SWIFT_SDK=""
+elif [ -n "${MACRDP_SWIFT_SDK:-}" ]; then
+    SWIFT_SDK="$MACRDP_SWIFT_SDK"
+else
+    SWIFT_FRONTEND="$(xcrun --find swift-frontend 2>/dev/null || true)"
+    PLUGIN_DIR=""
+    if [ -n "$SWIFT_FRONTEND" ]; then
+        PLUGIN_DIR="$(cd "$(dirname "$SWIFT_FRONTEND")/../lib/swift/host/plugins" 2>/dev/null && pwd || true)"
+    fi
+    if [ -n "$PLUGIN_DIR" ] && [ ! -f "$PLUGIN_DIR/libSwiftUIMacros.dylib" ]; then
+        for cand in $(ls -d /Library/Developer/CommandLineTools/SDKs/MacOSX*.sdk 2>/dev/null | sort -Vr); do
+            IFACE="$cand/System/Library/Frameworks/SwiftUICore.framework/Modules/SwiftUICore.swiftmodule/arm64e-apple-macos.swiftinterface"
+            [ -f "$IFACE" ] || continue
+            if ! grep -q 'public macro State()' "$IFACE"; then
+                SWIFT_SDK="$cand"
+                break
+            fi
+        done
+        if [ -z "$SWIFT_SDK" ]; then
+            echo "==> WARNING: no installed SDK declares @State as a property wrapper; relying on the default SDK" >&2
+        fi
+    fi
+fi
+
 echo "==> macrdpController v$VERSION  (id: $CONTROLLER_ID, identity: $IDENTITY, install: $APP_DIR)"
+if [ -n "$SWIFT_SDK" ]; then
+    echo "==> SDK override (toolchain has no SwiftUIMacros plugin): $SWIFT_SDK"
+fi
 
 echo "==> swift build -c release"
-( cd "$GUI_DIR" && swift build -c release )
+if [ -n "$SWIFT_SDK" ]; then
+    ( cd "$GUI_DIR" && swift build -c release --sdk "$SWIFT_SDK" )
+else
+    ( cd "$GUI_DIR" && swift build -c release )
+fi
 BIN="$GUI_DIR/.build/release/macrdptray"
 [ -x "$BIN" ] || { echo "build produced no binary at $BIN" >&2; exit 1; }
 
@@ -66,8 +120,9 @@ if [ -n "$ICON_SRC" ]; then
 fi
 
 # Ad-hoc ("-") can't use a secure timestamp; a real Developer ID must
-# (notarization requires it).
-if [ "$IDENTITY" = "-" ]; then TS="--timestamp=none"; else TS="--timestamp"; fi
+# (notarization requires it). (our-fork 3) The self-signed dev cert has no
+# Apple timestamp authority, so it signs without one too.
+if [ "$IDENTITY" = "-" ] || [ "$IDENTITY" = "macrdp-dev" ]; then TS="--timestamp=none"; else TS="--timestamp"; fi
 
 # Optional: embed + activate the macrdp Camera CoreMediaIO system extension
 # (camera redirection Phase 3). CAMERA_EXTENSION=1 builds the extension via
@@ -77,7 +132,8 @@ if [ "$IDENTITY" = "-" ]; then TS="--timestamp=none"; else TS="--timestamp"; fi
 # Unset (the normal controller build) → no extension, no entitlements, unchanged.
 CTRL_ENT_ARG=""
 if [ "${CAMERA_EXTENSION:-0}" = "1" ]; then
-    [ "$IDENTITY" != "-" ] || echo "==> WARNING: ad-hoc camera-extension build won't activate (Developer ID + profiles needed)" >&2
+    # (our-fork 3) Only a real Developer ID (with Apple-issued profiles) can activate a system extension.
+    [ "$IDENTITY" != "-" ] && [ "$IDENTITY" != "macrdp-dev" ] || echo "==> WARNING: ad-hoc/self-signed camera-extension build won't activate (Developer ID + profiles needed)" >&2
     TEAM_ID="${TEAM_ID:-$(printf '%s' "$IDENTITY" | sed -n 's/.*(\([A-Z0-9]\{10\}\)).*/\1/p')}"
     APP_GROUP="${APP_GROUP:-${TEAM_ID:-TEAMIDXXXX}.$BUNDLE_PREFIX.macrdp}"
     # Build + sign the extension bundle (its own entitlements/profile).
@@ -114,7 +170,8 @@ codesign --verify --strict "$STAGE"
 
 # Optional notarization (NOTARIZE=1, real Developer ID + NOTARY_PROFILE).
 if [ "${NOTARIZE:-0}" = "1" ]; then
-    [ "$IDENTITY" != "-" ] || { echo "NOTARIZE=1 needs a real CODESIGN_IDENTITY (not ad-hoc)" >&2; exit 1; }
+    # (our-fork 3) Notarization needs an Apple Developer ID, not ad-hoc or the self-signed dev cert.
+    [ "$IDENTITY" != "-" ] && [ "$IDENTITY" != "macrdp-dev" ] || { echo "NOTARIZE=1 needs a real CODESIGN_IDENTITY (not ad-hoc/macrdp-dev)" >&2; exit 1; }
     "$REPO_ROOT/packaging/notarize.sh" "$STAGE"
 fi
 
@@ -124,7 +181,10 @@ if ! mkdir -p "$APP_DIR" 2>/dev/null || [ ! -w "$APP_DIR" ]; then
     exit 1
 fi
 rm -rf "$APP_DIR/$APP_NAME"
-cp -R "$STAGE" "$APP_DIR/$APP_NAME"
+# (our-fork 11) Same SMB-safe install copy as packaging/make-app.sh: drop
+# resource forks / xattrs with ditto so codesign --verify doesn't trip on a
+# transient AppleDouble com.apple.ResourceFork on a network share.
+ditto --norsrc --noextattr "$STAGE" "$APP_DIR/$APP_NAME"
 codesign --verify --strict "$APP_DIR/$APP_NAME"
 
 echo
