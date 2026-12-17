@@ -1,21 +1,24 @@
 #!/usr/bin/env bash
 # Check that macrdp takes IronRDP only from the protected `macrdp*` branches of
-# clintcan/IronRDP, at one pinned commit.
+# PageNotFound200/IronRDP, at one pinned commit.
+# (our-fork 1) Fork pin: the app repo builds only from our IronRDP fork
+# (PageNotFound200/IronRDP, forked from clintcan/IronRDP); keep this URL, the
+# Cargo.toml/Cargo.lock pins and the vendor/ manifests in agreement.
 #
-# Why: every ironrdp-* crate comes from clintcan/IronRDP by `rev` (#225). GitHub
+# Why: every ironrdp-* crate comes from PageNotFound200/IronRDP by `rev` (#225). GitHub
 # serves any commit of the IronRDP fork network through that repo's URL, so a rev
-# that names clintcan/IronRDP can still point at code that is on no branch of it,
+# that names PageNotFound200/IronRDP can still point at code that is on no branch of it,
 # and cargo-deny checks only the URL. The `macrdp*` branches there can't be
 # rewritten, deleted, or updated by anyone but the owner (repository rulesets),
 # so a rev on one of them is reviewed code.
 #
 # Checks, in order:
 #   1. Every IronRDP git dependency in a tracked Cargo.toml uses
-#      https://github.com/clintcan/IronRDP.git with a full 40-hex `rev`
+#      https://github.com/PageNotFound200/IronRDP.git with a full 40-hex `rev`
 #      (no branch, no tag, no short rev, no other fork).
 #   2. All of those revs are the same commit.
 #   3. Every IronRDP source in Cargo.lock is that commit, from that URL.
-#   4. The commit is on a `macrdp*` branch of clintcan/IronRDP.
+#   4. The commit is on a `macrdp*` branch of PageNotFound200/IronRDP.
 #
 # Usage: scripts/check-ironrdp-pin.sh [--checkout DIR]
 #   --checkout DIR  leave the pinned commit checked out in DIR (an empty or
@@ -27,7 +30,7 @@
 
 set -euo pipefail
 
-FORK="https://github.com/clintcan/IronRDP.git"
+FORK="https://github.com/PageNotFound200/IronRDP.git"
 checkout=""
 if [ "${1:-}" = "--checkout" ]; then
     checkout="${2:?--checkout needs a directory}"

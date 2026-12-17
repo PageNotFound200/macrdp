@@ -67,7 +67,7 @@ unknown-git = "deny"
 # clintcan/IronRDP (both the root tree and the standalone vendor/macrdp-rdpeudp
 # crate resolve ironrdp-* from here via [patch.crates-io]).
 allow-git = [
-  "https://github.com/clintcan/IronRDP.git",
+  "https://github.com/PageNotFound200/IronRDP.git",
 ]
 
 [licenses]
