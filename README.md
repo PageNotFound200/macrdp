@@ -183,8 +183,11 @@ Each release also carries **`macrdp-<ver>-usb.dmg`**, built and attached by hand
 
 ## Documentation
 
+<!-- (our-fork 42) EasyTier and upstream-sync guide rows. -->
+
 | Guide | What's in it |
 |-------|--------------|
+| **[EasyTier deployment](docs/easytier.md)** | Running macrdp over an EasyTier virtual network: the fork-provided `config.env` presets (`direct` / `relay`) and `packaging/install-easytier-preset.sh`, the security boundary of binding `0.0.0.0:3390`, verifying the UDP transport from a Wireshark capture and the server log, the tunnel-death fallback to TCP, troubleshooting, and the known limits. Also in **[简体中文](docs/easytier-zh.md)**. |
 | **[User manual](docs/user-manual.md)** | Start here: install, first start, connecting from each client, every controller setting (with screenshots), bringing your drives, microphone, webcam and smart card along, shortcuts, troubleshooting, and removing macrdp. |
 | **[Configuration & CLI](docs/configuration.md)** | Every flag, the auth-hardening environment variables (rate-limit/lockout/audit), headless mode (`--virtual-display`, `--detach-primary`/`--capture-primary`), and a full set of example invocations. |
 | **[Video](docs/video.md)** | The H.264/EGFX pipeline, Retina capture (`--hidpi`), client-resolution auto-adopt and letterboxing, bitrate/keyframe tuning, the mstsc reconnect-blank quirk and its in-place auto-recovery, and the vImage color-conversion benchmarks. |
@@ -196,6 +199,7 @@ Each release also carries **`macrdp-<ver>-usb.dmg`**, built and attached by hand
 | **[Audit log & SIEM](docs/audit-log.md)** | The security audit events (accept / reject / auth / disconnect) — every field and how to interpret them — plus [forwarding the JSON stream](docs/siem-forwarding.md) to a SIEM/SOC collector (Vector / Fluent Bit / rsyslog) and a runnable [OpenSearch SIEM tutorial](docs/siem-tutorial.md) that detects an RDP brute-force end-to-end. |
 | **[vs. other OSS RDP servers](docs/oss-rdp-server-comparison.md)** | Two parts. **Part 1** — the evidence behind every "first" claim in these docs, verified adversarially against FreeRDP/xrdp and re-checked in the source, including what macrdp is **not** first at and how to re-verify when upstreams move. **Part 2** — an honest head-to-head against the other native macOS RDP servers (`x6nux/macrdp`, `RDPonMAC`), written steelmanning theirs, including where they beat us. |
 | **[Release history](docs/release-history.md)** | Per-release narrative of what shipped and what was live-verified. |
+| **[Upstream sync](docs/upstream-sync.md)** | The two-repository fork layout, the IronRDP pin rules, the 2–4 week upstream sync procedure (`scripts/sync-upstream.sh`), the `(our-fork N)` numbering ledger, and the dual-rev release record. |
 | [CLAUDE.md](CLAUDE.md) | Developer/agent index — current release, plus pointers to the feature list, architecture, macOS gotchas and known quirks. |
 
 ## Why this was made

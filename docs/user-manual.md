@@ -15,6 +15,7 @@ technical detail behind each feature, see the [other guides](../README.md#docume
 - [Connect](#connect)
 - [The controller](#the-controller)
 - [Common setups](#common-setups)
+- [Using EasyTier](#using-easytier)
 - [Bringing your devices along](#bringing-your-devices-along)
 - [Keyboard and shortcuts](#keyboard-and-shortcuts)
 - [Troubleshooting](#troubleshooting)
@@ -263,6 +264,20 @@ ceiling in Media, or turn off the client's Retina option.
 "Use all my monitors" (mstsc) or multiple displays (Windows App). Still experimental: a
 resolution change takes a few seconds to appear. In mstsc, turn **Smart sizing** off (the window's
 system menu): with it on, the session can come up squeezed into one monitor's width.
+
+## Using EasyTier
+
+<!-- (our-fork 42) Pointer to the fork's EasyTier deployment guide; the presets and
+     installer it describes are fork-provided (our-fork 20–22). -->
+
+If this Mac and your client are on the same EasyTier virtual network, connect to the
+Mac's EasyTier address: `mstsc` → `<easytier-ip>:3390`. This fork ships `config.env`
+presets for that setup — `direct` (a low-latency direct peer path, with the RDP UDP
+transport) and `relay` (relayed or high-latency links, TCP only) — applied with
+`packaging/install-easytier-preset.sh direct|relay`, together with the security notes
+for binding `0.0.0.0:3390`, how to verify the UDP transport and fall back to TCP, and
+the known limits. Start with the [EasyTier deployment guide](easytier.md); the Chinese
+admin handbook is [EasyTier 管理手册](easytier-zh.md).
 
 ## Bringing your devices along
 
