@@ -22,7 +22,7 @@ Verified 2026-12-17 against the GitHub API and the local checkouts.
 
 | Item | State |
 |---|---|
-| App `main` | `2d13f86` `chore(fork): (our-fork 1) point IronRDP pins at our fork`; upstream base `9ad9af4` (`upstream/main` at the last fetch). Diff against upstream: 6 files — `Cargo.toml`, `Cargo.lock`, `deny.toml`, `scripts/check-ironrdp-pin.sh`, `vendor/macrdp-rdpeudp/Cargo.toml`, `vendor/macrdp-rdpeudp/fuzz/Cargo.toml`. |
+| App `main` | Fork `main` after the four workstreams merged (`6ec8ab6`; `(our-fork 1–54)`); upstream base `9ad9af4` (`upstream/main` at the last fetch). Diff against upstream: 29 files — the six pin files from `(our-fork 1)` plus build/signing scripts, presets, docs, and acceptance tooling. |
 | Upstream release | `v0.19.0` (2026-12-15) |
 | IronRDP fork branch | `origin/macrdp-fc998f1c`, based on upstream `Devolutions/IronRDP@fc998f1c`; fork tip `ea42b9bd` (2026-12-08), two auto-detect commits after the pinned rev |
 | Pinned IronRDP rev | `1977020023ba4ce8cbfb9322d1b56bc78cee983d` — on the `macrdp-fc998f1c` **history**, not its tip; the same rev upstream macrdp pins at `clintcan/IronRDP` |
@@ -147,10 +147,10 @@ git grep -n -E '\(our-fork [0-9]+\)'
 | Range | Area | Allocated at the time of writing |
 |---|---|---|
 | 1 | IronRDP pin: `Cargo.toml`, `Cargo.lock`, `deny.toml`, `scripts/check-ironrdp-pin.sh`, the two `vendor/macrdp-rdpeudp` manifests | 1 |
-| 2–19 | Build, signing, packaging, controller helpers | 2–11 (`make-app.sh`, `make-dmg.sh`, `make-tray-app.sh`, make-audio/make-camera helpers, `packaging/README.md`, `docs/fork-signing.md`) |
+| 2–19 | Build, signing, packaging, controller helpers | 2–12 (2 `make-dev-cert.sh`; 3–7, 10–12 `make-app.sh`, `make-dmg.sh`, `make-tray-app.sh`, make-audio/make-camera/hud/shield helpers; 8–9 `packaging/README.md`, `docs/fork-signing.md`) |
 | 20–39 | EasyTier presets, installer, their doc pointers | 20–24 (20–21 presets, 22 installer, 23 packaging README, 24 configuration pointer) |
 | 40–49 | Documentation and upstream sync | 40–44 (40 `docs/easytier.md`, 41 `docs/easytier-zh.md`, 42 user-manual/README links, 43 `docs/upstream-sync.md`, 44 `scripts/sync-upstream.sh`) |
-| 50–59 | Acceptance | 50 (`scripts/acceptance/smoke-local.sh`) |
+| 50–59 | Acceptance | 50–54 (50 `scripts/acceptance/smoke-local.sh`; 51 baseline report; 52 acceptance matrix; 53–54 exec bit + P0 scope) |
 
 Ranges are reservation zones, not exclusive permissions, and the table is a
 snapshot: update the Allocated column when a workstream lands.
