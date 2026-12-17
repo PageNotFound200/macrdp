@@ -4,6 +4,19 @@ Every flag macrdp accepts, the auth-hardening environment variables, headless
 mode, and a set of ready-to-run examples. For the LaunchAgent / `config.env`
 packaging side, see [../packaging/README.md](../packaging/README.md).
 
+<!-- (our-fork 24) Pointer to the EasyTier config.env presets. -->
+## EasyTier config presets
+
+`config.env` fragments for EasyTier virtual-network deployments (Windows
+`mstsc` -> `<easytier-ip>:3390`) live in
+[`packaging/presets/`](../packaging/presets/): `easytier-direct.env` (RDP UDP
+multitransport + EGFX migration + lossy AAC) and `easytier-relay.env`
+(TCP-only, forced by explicit `0` UDP keys, + AAC + adaptive bitrate). Apply one
+with `packaging/install-easytier-preset.sh <direct|relay>` — it rewrites only the
+preset's keys in `config.env` and leaves the rest of the file untouched. See
+[EasyTier presets](../packaging/README.md#easytier-presets) in the packaging
+README for usage, the `0.0.0.0` bind reminder and the UDP fallback.
+
 ## Full flag reference
 
 ```

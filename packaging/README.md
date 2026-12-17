@@ -34,6 +34,8 @@ LaunchAgent and edits the same `config.env` — no re-permissioning.
 | `launchagent.plist.template` | LaunchAgent template (`__LABEL__`/`__APP_DIR__`/`__HOME__` filled at install). |
 | `make-app.sh` | Build → assemble bundle → co-sign helper + bundle (incl. the embedded smart-card IFD handler and "macrdp Microphone" driver) → install. |
 | `install-launchagent.sh` | Seed config, render plist, bootstrap the agent. |
+| `presets/easytier-direct.env`, `presets/easytier-relay.env` | (our-fork 20, 21) EasyTier `config.env` fragments — direct (RDP UDP + EGFX migration + lossy AAC) and relay (TCP-only). See [EasyTier presets](#easytier-presets). |
+| `install-easytier-preset.sh` | (our-fork 22) Merge one EasyTier preset into `config.env`: only the preset's keys are rewritten, idempotent, `.bak` before writing, `--dry-run` / `--config` / `--restart`. |
 | `ifd-Info.plist` | Info.plist template for the embedded `ifd-macrdp.bundle` (smart-card IFD handler); `__VERSION__`/`__BUNDLE_ID__` filled by `make-app.sh`. |
 | `install-ifd-handler.sh` | Privileged install of the IFD handler into `/usr/local/libexec/SmartCardServices/drivers` (one GUI admin prompt). Run interactively it offers the USB-trigger picker below. Also embedded in the app at `Contents/Resources/`. |
 | `make-audio-plugin.sh` | Build the "macrdp Microphone" CoreAudio plug-in (`macrdp-mic.driver`, no Xcode). `make-app.sh` runs it to embed the driver in the app. |
@@ -107,6 +109,54 @@ never disturb the code signature or the TCC grants.
 > Unrecognised keys are silently ignored (for forward compatibility), so a typo or an
 > older installed binary also fails quietly. If a setting seems to have no effect,
 > check `EXTRA_FLAGS` first.
+
+<!-- (our-fork 23) EasyTier scenario presets + the merge installer. -->
+## EasyTier presets
+
+Two `config.env` fragments for running macrdp over an EasyTier L3 network
+(Windows `mstsc` -> `<easytier-virtual-ip>:3390`):
+
+- `presets/easytier-direct.env` — direct peer path: `BIND="0.0.0.0:3390"`, RDP UDP
+  multitransport + EGFX migration, lossy AAC audio, adaptive bitrate, Ctrl->Cmd,
+  Keychain.
+- `presets/easytier-relay.env` — relay / high-latency path: same bind, AAC,
+  adaptive bitrate, Ctrl->Cmd and Keychain, with the UDP keys explicitly forced
+  to `0` (TCP-only). On a relay link the reliable UDP tunnel
+  head-of-line-blocks under loss/jitter like TCP, so AAC + adaptive bitrate are
+  the win there.
+
+Apply one — only the keys named in the preset are rewritten; every other line
+(comments, blank lines, other keys) and the file order are kept, and applying
+the same preset twice changes nothing:
+
+```bash
+packaging/install-easytier-preset.sh direct            # apply, print the kickstart step
+packaging/install-easytier-preset.sh relay --restart   # apply + kickstart the LaunchAgent
+packaging/install-easytier-preset.sh direct --dry-run  # old -> new per key, no writes
+packaging/install-easytier-preset.sh direct --config /tmp/macrdp-config.env
+```
+
+The target defaults to `~/Library/Application Support/macrdp/config.env` and is
+seeded from `config.env.example` first if it does not exist. Before a real write
+the previous file is copied to `config.env.bak` (then `.bak.1`, `.bak.2`, ... —
+an older backup is never overwritten). `--restart` runs the
+`launchctl kickstart -k gui/$(id -u)/com.clintcan.macrdp` for the default config
+path only; with `--config` it is skipped, and without it the command is just
+printed. The presets only set dedicated keys: a UDP flag left in `EXTRA_FLAGS`
+wins over them (see the `EXTRA_FLAGS` note above), so clear any
+`--enable-udp-multitransport` / `--udp-migrate-egfx` / `--enable-lossy-audio`
+from `EXTRA_FLAGS` when switching to `relay`.
+
+**Security:** `BIND="0.0.0.0:3390"` listens on every interface, so any host that
+can reach this Mac (not only EasyTier peers) sees the RDP port; it still
+requires NLA/CredSSP and is covered by the default rate-limit/lockout. Keep the
+Mac on the EasyTier / trusted network, never port-forward 3390 to the internet,
+and restrict inbound 3390 in the macOS firewall if you need a tighter scope.
+
+**UDP fallback:** RDP UDP inside the EasyTier tunnel is UDP-in-UDP and not yet
+field-verified. If the UDP tunnel does not come up or the session stutters,
+apply `relay` (or set `ENABLE_UDP_MULTITRANSPORT=0`, `UDP_MIGRATE_EGFX=0`,
+`ENABLE_LOSSY_AUDIO=0`): TCP always works, and AAC + adaptive bitrate stay on.
 
 ## Smart-card redirection (optional)
 
